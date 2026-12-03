@@ -15,7 +15,7 @@ The project is split into two repositories:
 
 ### Current status
 
-In this iteration the frontend implements **only the visual part and the navigation** between screens. **It is not connected to the backend yet**: the data shown (nurses, search results, login validation) is sample data defined in each component.
+In this iteration the frontend implements **only the visual part and the navigation** between screens. **It is not connected to the backend yet**: the data shown (nurses, search results, login validation) is sample data defined in each component. The shared [`NurseService`](#nurseservice) with local data is available, and each screen will move to it in its own issue.
 
 ## Screens and routes
 
@@ -78,6 +78,9 @@ src/
 ├── styles.css            # Global CSS variables and shared styles (btn-primary)
 └── app/
     ├── app.routes.ts     # Application routes
+    ├── models/           # Shared model classes and types (Nurse, ApiError, request data)
+    ├── services/         # NurseService (local data for now, HTTP in FE-2)
+    ├── dev/              # TEMPORARY test pages (deleted before the final delivery)
     ├── shared/
     │   └── header/       # Header with the logo (goes back to /)
     ├── home/
@@ -156,6 +159,115 @@ imports: [TranslatePipe]
 1. Add the key to `es.json` inside your block.
 2. Add the same key to `en.json` with the English translation.
 3. Use it in the HTML with the `translate` pipe.
+
+## NurseService
+
+Every screen gets and changes nurse data **only through `NurseService`**. Do not define your own `Nurse` interface or mock data in your component.
+
+Right now the service works with **local sample data** (in memory, reset when the page reloads) and a fake delay of 300 ms, so you can show a "loading" state. In FE-2 (#18) it will call the backend with `HttpClient`. **The method signatures, return types and error shape will NOT change** (including the synchronous `logout()`), so the code you write today keeps working.
+
+### Models (`src/app/models/`)
+
+| File | Content |
+|---|---|
+| `nurse.ts` | `class Nurse` (`id`, `internalId`, `firstName`, `lastName`, `licenseNumber`, `username`, `email`, `shift`, optional `profileImageUrl`), getters `fullName` and `avatarUrl` (default image when there is none), `Nurse.fromApi(json)`, type `Shift` (`'morning' \| 'afternoon' \| 'night'`) |
+| `nurse-requests.ts` | `RegisterNurseData`, `UpdateNurseData`, `LoginCredentials`, `NurseSearchCriteria` |
+| `api-error.ts` | `class ApiError` (`status`, `message`, `fieldErrors`, `hasFieldErrors`, `errorsFor(field)`) |
+
+### Session state
+
+| Member | Type | Description |
+|---|---|---|
+| `currentNurse` | `Signal<Nurse \| null>` | Logged nurse. Read-only: only the service changes it |
+| `isLogged` | `Signal<boolean>` | `true` while a nurse is logged in |
+
+Use them in a template as `nurseService.isLogged()` / `nurseService.currentNurse()?.fullName`: the view updates by itself on login, logout, update and delete.
+
+### Methods
+
+> [!IMPORTANT]
+> **All methods except `logout()` return cold Observables: nothing happens until you subscribe.**
+> `logout()` is synchronous (`void`): the backend has no logout endpoint and the session only exists in the client, so just call `nurseService.logout()`.
+
+| Method | Emits | Errors (`ApiError.status`) | Side effect |
+|---|---|---|---|
+| `register(data: RegisterNurseData)` | `Nurse` | 400, 422 (validation, duplicated `internalId` / `licenseNumber` / `username` / `email`) | Does **not** log in |
+| `login(credentials: LoginCredentials)` | `Nurse` | 400 (empty fields), 401 (wrong user or password) | Sets `currentNurse` |
+| `logout()` | — (synchronous, returns `void`) | — | Clears `currentNurse` immediately |
+| `getAll()` | `Nurse[]` | — | — |
+| `search(criteria: NurseSearchCriteria)` | `Nurse[]` (`[]` when nothing matches) | — | — |
+| `getById(id: number)` | `Nurse` | 404 | — |
+| `update(id: number, data: UpdateNurseData)` | `Nurse` | 400 (empty body), 404, 422 | Refreshes `currentNurse` if it is the logged nurse |
+| `delete(id: number)` | `void` | 404 | Logs out if it is the logged nurse |
+
+`search` matches part of the first name, last name or full name, ignoring case and accents (`'garcia'` finds *Jordi García*). `shift` is an optional exact filter.
+
+### Errors
+
+Every error is an `ApiError`, with the same status the backend returns:
+
+```ts
+err.status;              // 400 | 401 | 404 | 409 | 422 (0 = no connection, FE-2)
+err.message;             // e.g. 'Usuario o contraseña incorrectos'
+err.fieldErrors;         // e.g. { email: ['This value is already used.'] } (422 only)
+err.errorsFor('email');  // ['This value is already used.'] or []
+```
+
+Messages come from the backend (mixed Spanish / English): show your own translated text depending on `status` and the field names in `fieldErrors`.
+
+### Usage in a component
+
+```ts
+import { Component, inject, signal } from '@angular/core';
+import { ApiError } from '../models/api-error';
+import { Nurse } from '../models/nurse';
+import { NurseService } from '../services/nurse-service';
+
+export class Search {
+  private nurseService = inject(NurseService);
+
+  nurses = signal<Nurse[]>([]);
+  loading = signal(false);
+  errorStatus = signal<number | null>(null);
+
+  find(name: string): void {
+    this.loading.set(true);
+    this.errorStatus.set(null);
+    this.nurseService.search({ name }).subscribe({
+      next: (nurses) => {
+        this.nurses.set(nurses);
+        this.loading.set(false);
+      },
+      error: (err: ApiError) => {
+        this.errorStatus.set(err.status);
+        this.loading.set(false);
+      },
+    });
+  }
+}
+```
+
+```html
+@if (loading()) {
+  <p>{{ 'COMMON.LOADING' | translate }}</p>
+}
+@for (nurse of nurses(); track nurse.id) {
+  <img [src]="nurse.avatarUrl" [alt]="nurse.fullName" /> {{ nurse.fullName }}
+}
+```
+
+### Sample data and testing a logged nurse
+
+There are 7 sample nurses. All of them use the password **`Password123`**. Usernames: `lferrer`, `mroca`, `aperez`, `jgarcia`, `smolina`, `dtorres`, `msanchez`.
+
+To test screens that need a session before the login screen works:
+
+- **Start already logged in:** in `src/app/services/nurse-service.ts` set `DEV_AUTO_LOGIN_USERNAME = 'lferrer'` (only works with `ng serve`). **Set it back to `null` before committing.**
+- **From code:** `nurseService.devLoginAs('lferrer')` logs that nurse in instantly.
+
+Both are marked `DEV ONLY` and will be removed in FE-2.
+
+The temporary page **`/dev/nurse-service`** has a button for every method and shows the result or the error. It will be deleted before the final delivery.
 
 ## Team
 

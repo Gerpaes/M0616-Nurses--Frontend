@@ -1,0 +1,92 @@
+<!-- TEMPORARY – DEV ONLY (#17). Delete before the final delivery. -->
+<section class="demo">
+  <h1>NurseService demo <small>(temporary)</small></h1>
+
+  <div class="session">
+    @if (nurseService.currentNurse(); as nurse) {
+      <img [src]="nurse.avatarUrl" [alt]="nurse.fullName" width="48" height="48" />
+      <div>
+        <strong>isLogged: true</strong> — {{ nurse.fullName }} (id {{ nurse.id }},
+        {{ nurse.username }}, {{ nurse.shift }})
+      </div>
+    } @else {
+      <strong>isLogged: false</strong> — no nurse logged in
+    }
+  </div>
+
+  <div class="groups">
+    <fieldset>
+      <legend>Session</legend>
+      <button type="button" (click)="loginOk()">login OK</button>
+      <button type="button" (click)="loginWrong()">login wrong (401)</button>
+      <button type="button" (click)="loginEmpty()">login empty (400)</button>
+      <button type="button" (click)="devLogin()">devLoginAs aperez</button>
+      <button type="button" (click)="logout()">logout</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>Register</legend>
+      <button type="button" (click)="registerValid()">register valid (201)</button>
+      <button type="button" (click)="registerDuplicate()">register duplicate (422)</button>
+      <button type="button" (click)="registerInvalid()">register invalid (422)</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>Read</legend>
+      <button type="button" (click)="getAll()">getAll</button>
+      <button type="button" (click)="getById(1)">getById(1)</button>
+      <button type="button" (click)="getById(999)">getById(999) (404)</button>
+      <div class="search">
+        <input type="text" [(ngModel)]="searchName" placeholder="name" aria-label="name" />
+        <select [(ngModel)]="searchShift" aria-label="shift">
+          @for (shift of shifts; track shift) {
+            <option [value]="shift">{{ shift || 'any shift' }}</option>
+          }
+        </select>
+        <button type="button" (click)="search()">search</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Write</legend>
+      <button type="button" (click)="updateCurrent()">update logged (toggle shift)</button>
+      <button type="button" (click)="updateInvalid()">update invalid (422)</button>
+      <button type="button" (click)="deleteCurrent()">delete logged</button>
+      <button type="button" (click)="deleteMissing()">delete 999 (404)</button>
+    </fieldset>
+  </div>
+
+  @if (lastCall()) {
+    <h2>{{ lastCall() }}</h2>
+  }
+
+  @if (loading()) {
+    <p class="loading">Loading…</p>
+  }
+
+  @if (error(); as err) {
+    <div class="error">
+      <p>
+        <strong>ApiError {{ err.status }}</strong
+        >: {{ err.message }}
+      </p>
+      @if (err.hasFieldErrors) {
+        <ul>
+          @for (row of fieldErrorRows(); track row.field) {
+            <li>
+              <strong>{{ row.field }}</strong
+              >:
+              @for (message of row.messages; track $index) {
+                <span>{{ message }}</span>
+              }
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  }
+
+  @if (result() !== null) {
+    <pre class="result">{{ result() | json }}</pre>
+  }
+</section>
