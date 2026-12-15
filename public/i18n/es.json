@@ -63,7 +63,8 @@
     "SUCCESS": "¡Bienvenido/a! Has iniciado sesión correctamente",
     "DEMO_HINT": "Demo: usuario «{{user}}» y contraseña «{{password}}»",
     "NO_ACCOUNT": "¿No tienes cuenta?",
-    "GO_REGISTER": "Crear cuenta"
+    "GO_REGISTER": "Crear cuenta",
+    "ERROR_SERVER": "No se ha podido iniciar sesión. Inténtalo de nuevo más tarde"
   },
   "REGISTER": {
     "TITLE": "Crear cuenta",

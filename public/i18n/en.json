@@ -58,7 +58,8 @@
     "SUCCESS": "Welcome! You have logged in successfully",
     "DEMO_HINT": "Demo: username \"{{user}}\" and password \"{{password}}\"",
     "NO_ACCOUNT": "Don't have an account?",
-    "GO_REGISTER": "Create account"
+    "GO_REGISTER": "Create account",
+    "ERROR_SERVER": "Could not log in. Please try again later"
   },
   "REGISTER": {
     "TITLE": "Create account",

@@ -1,35 +1,41 @@
-import { Component, computed, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule, NgForm } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
+import { ApiError } from '../models/api-error';
+import { NurseService } from '../services/nurse-service';
 
-type LoginStatus = 'idle' | 'invalid-form' | 'invalid-credentials' | 'success';
+/** idle: nothing sent · loading: waiting for the service · the rest: result of the login. */
+type LoginStatus = 'idle' | 'loading' | 'success' | 'invalid-credentials' | 'server-error';
 
-interface LoginError {
-  field: string;
-  message: string;
-  params?: Record<string, unknown>;
-}
-
-const DEMO_CREDENTIALS = { user: 'nurse', password: '1234' } as const;
+/** A sample nurse of NurseService, so the screen can be tested. */
+const DEMO_CREDENTIALS = { user: 'lferrer', password: 'Password123' } as const;
 const MIN_USER_LENGTH = 3;
-const MIN_PASSWORD_LENGTH = 4;
+/** Same minimum as the backend (8 to 72 characters). */
+const MIN_PASSWORD_LENGTH = 8;
+/** Time the success message stays visible before going to Home. */
+const REDIRECT_DELAY_MS = 1000;
 
 @Component({
   selector: 'app-login',
-  imports: [RouterLink, TranslatePipe],
+  imports: [RouterLink, TranslatePipe, FormsModule],
   templateUrl: './login.html',
   styleUrl: './login.css',
 })
 export class Login {
+  private readonly nurseService = inject(NurseService);
+  private readonly router = inject(Router);
+
   readonly demoCredentials = DEMO_CREDENTIALS;
   readonly minUserLength = MIN_USER_LENGTH;
   readonly minPasswordLength = MIN_PASSWORD_LENGTH;
 
-  user = signal('');
-  password = signal('');
+  /** Form fields. [(ngModel)] keeps them in sync with the inputs. */
+  user = '';
+  password = '';
+
   showPassword = signal(false);
   status = signal<LoginStatus>('idle');
-  errors = signal<LoginError[]>([]);
 
   passwordType = computed(() => (this.showPassword() ? 'text' : 'password'));
   toggleLabel = computed(() =>
@@ -40,59 +46,32 @@ export class Login {
     this.showPassword.update((visible) => !visible);
   }
 
-  onUserInput(event: Event): void {
-    this.user.set((event.target as HTMLInputElement).value);
-    this.resetFeedback();
+  /** When the user types again, the previous error message disappears. */
+  resetFeedback(): void {
+    if (this.status() === 'invalid-credentials' || this.status() === 'server-error') {
+      this.status.set('idle');
+    }
   }
 
-  onPasswordInput(event: Event): void {
-    this.password.set((event.target as HTMLInputElement).value);
-    this.resetFeedback();
-  }
-
-  submit(event?: Event): void {
-    event?.preventDefault();
-
-    const user = this.user().trim();
-    const password = this.password();
-    const errors: LoginError[] = [];
-
-    if (user === '') {
-      errors.push({ field: 'LOGIN.USER', message: 'COMMON.ERROR_REQUIRED' });
-    } else if (user.length < MIN_USER_LENGTH) {
-      errors.push({
-        field: 'LOGIN.USER',
-        message: 'LOGIN.ERROR_USER_MIN',
-        params: { min: MIN_USER_LENGTH },
-      });
-    }
-
-    if (password === '') {
-      errors.push({ field: 'LOGIN.PASSWORD', message: 'COMMON.ERROR_REQUIRED' });
-    } else if (password.length < MIN_PASSWORD_LENGTH) {
-      errors.push({
-        field: 'LOGIN.PASSWORD',
-        message: 'LOGIN.ERROR_PASSWORD_MIN',
-        params: { min: MIN_PASSWORD_LENGTH },
-      });
-    }
-
-    if (errors.length > 0) {
-      this.errors.set(errors);
-      this.status.set('invalid-form');
+  submit(form: NgForm): void {
+    // Angular has already checked required and minlength. If something fails, show every error and stop.
+    if (form.invalid) {
+      form.control.markAllAsTouched();
       return;
     }
 
-    this.errors.set([]);
-    if (user === DEMO_CREDENTIALS.user && password === DEMO_CREDENTIALS.password) {
-      this.status.set('success');
-    } else {
-      this.status.set('invalid-credentials');
-    }
-  }
-
-  private resetFeedback(): void {
-    this.status.set('idle');
-    this.errors.set([]);
+    this.status.set('loading');
+    this.nurseService.login({ user: this.user.trim(), password: this.password }).subscribe({
+      next: () => {
+        // The service has saved the logged nurse in currentNurse.
+        this.status.set('success');
+        setTimeout(() => this.router.navigate(['/']), REDIRECT_DELAY_MS);
+      },
+      error: (error: ApiError) => {
+        // 400 (empty fields) or 401 (wrong user or password) → credentials message.
+        const wrongData = error.status === 400 || error.status === 401;
+        this.status.set(wrongData ? 'invalid-credentials' : 'server-error');
+      },
+    });
   }
 }
