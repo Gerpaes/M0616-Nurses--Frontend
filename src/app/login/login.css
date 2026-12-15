@@ -60,6 +60,17 @@
     border-color: var(--aqua);
 }
 
+
+.login-form input.ng-invalid.ng-touched {
+    border-color: var(--rojo);
+}
+
+.field-error {
+    margin: 0;
+    font-size: 14px;
+    color: var(--rojo);
+}
+
 .password-field {
     position: relative;
 }

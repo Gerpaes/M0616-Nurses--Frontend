@@ -1,23 +1,47 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { NgForm } from '@angular/forms';
+import { provideRouter, Router } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
+import { Observable, of, throwError } from 'rxjs';
+import { ApiError } from '../models/api-error';
+import { Nurse } from '../models/nurse';
+import { LoginCredentials } from '../models/nurse-requests';
+import { NurseService } from '../services/nurse-service';
 import { Login } from './login';
+
+/** Fake NurseService: each test decides what login() returns. */
+class FakeNurseService {
+  lastCredentials: LoginCredentials | null = null;
+  result: Observable<Nurse> = of({} as Nurse);
+
+  login(credentials: LoginCredentials): Observable<Nurse> {
+    this.lastCredentials = credentials;
+    return this.result;
+  }
+}
 
 describe('Login', () => {
   let component: Login;
   let fixture: ComponentFixture<Login>;
+  let service: FakeNurseService;
 
-  const inputEvent = (value: string) => ({ target: { value } }) as unknown as Event;
-
-  const fillForm = (user: string, password: string) => {
-    component.onUserInput(inputEvent(user));
-    component.onPasswordInput(inputEvent(password));
+  /** Minimal NgForm with the validity the test needs. */
+  const fakeForm = (invalid: boolean) => {
+    const markAllAsTouched = vi.fn();
+    return { form: { invalid, control: { markAllAsTouched } } as unknown as NgForm, markAllAsTouched };
   };
 
   beforeEach(async () => {
+    vi.useFakeTimers();
+    service = new FakeNurseService();
+
     await TestBed.configureTestingModule({
       imports: [Login],
-      providers: [provideTranslateService(), provideRouter([])],
+      providers: [
+        provideTranslateService(),
+        provideRouter([]),
+        { provide: NurseService, useValue: service },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(Login);
@@ -25,66 +49,73 @@ describe('Login', () => {
     fixture.detectChanges();
   });
 
+  afterEach(() => vi.useRealTimers());
+
   it('should create', () => {
     expect(component).toBeTruthy();
   });
 
-  it('shows required errors when the form is empty', () => {
-    component.submit();
+  it('does not call the service when the form is invalid', () => {
+    const { form, markAllAsTouched } = fakeForm(true);
+    component.submit(form);
 
-    expect(component.status()).toBe('invalid-form');
-    expect(component.errors()).toEqual([
-      { field: 'LOGIN.USER', message: 'COMMON.ERROR_REQUIRED' },
-      { field: 'LOGIN.PASSWORD', message: 'COMMON.ERROR_REQUIRED' },
-    ]);
+    expect(markAllAsTouched).toHaveBeenCalled();
+    expect(service.lastCredentials).toBeNull();
+    expect(component.status()).toBe('idle');
   });
 
-  it('shows min length errors with their params', () => {
-    fillForm('ab', '12');
-    component.submit();
+  it('logs in through NurseService (trimming the user) and goes to Home', () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    component.user = ' lferrer ';
+    component.password = 'Password123';
 
-    expect(component.status()).toBe('invalid-form');
-    expect(component.errors()).toEqual([
-      { field: 'LOGIN.USER', message: 'LOGIN.ERROR_USER_MIN', params: { min: 3 } },
-      { field: 'LOGIN.PASSWORD', message: 'LOGIN.ERROR_PASSWORD_MIN', params: { min: 4 } },
-    ]);
-  });
+    component.submit(fakeForm(false).form);
 
-  it('logs in with the demo credentials (trimming the user)', () => {
-    fillForm(' nurse ', '1234');
-    component.submit();
-
+    expect(service.lastCredentials).toEqual({ user: 'lferrer', password: 'Password123' });
     expect(component.status()).toBe('success');
-    expect(component.errors()).toEqual([]);
+
+    vi.runAllTimers();
+    expect(navigate).toHaveBeenCalledWith(['/']);
   });
 
-  it('rejects valid-format but wrong credentials', () => {
-    fillForm('nurse', '9999');
-    component.submit();
+  it('shows the credentials error on 401', () => {
+    service.result = throwError(() => new ApiError(401, 'Usuario o contraseña incorrectos'));
+    component.user = 'lferrer';
+    component.password = 'wrongpassword';
+
+    component.submit(fakeForm(false).form);
 
     expect(component.status()).toBe('invalid-credentials');
-    expect(component.errors()).toEqual([]);
+  });
+
+  it('shows the server error on other failures', () => {
+    service.result = throwError(() => new ApiError(0, 'No connection'));
+    component.user = 'lferrer';
+    component.password = 'Password123';
+
+    component.submit(fakeForm(false).form);
+
+    expect(component.status()).toBe('server-error');
+  });
+
+  it('clears the error message when the user types again', () => {
+    service.result = throwError(() => new ApiError(401, 'Usuario o contraseña incorrectos'));
+    component.user = 'lferrer';
+    component.password = 'wrongpassword';
+    component.submit(fakeForm(false).form);
+
+    component.resetFeedback();
+
+    expect(component.status()).toBe('idle');
   });
 
   it('toggles password visibility', () => {
     expect(component.passwordType()).toBe('password');
 
     component.togglePassword();
-    expect(component.showPassword()).toBe(true);
     expect(component.passwordType()).toBe('text');
 
     component.togglePassword();
-    expect(component.showPassword()).toBe(false);
     expect(component.passwordType()).toBe('password');
-  });
-
-  it('resets feedback when the user types again', () => {
-    component.submit();
-    expect(component.status()).toBe('invalid-form');
-
-    component.onUserInput(inputEvent('n'));
-
-    expect(component.status()).toBe('idle');
-    expect(component.errors()).toEqual([]);
   });
 });
